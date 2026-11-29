@@ -408,8 +408,9 @@ def slot_sensor_is_fresh(slot):
     updated = slot.get("sensor_updated_at")
     if not slot.get("sensor_known") or not updated:
         return False
-    age = (now_utc() - updated).total_seconds()
-    return 0 <= age <= 15
+    # The 15-second freshness check has been removed: a slot is trusted as long
+    # as it has ever reported a sensor reading.
+    return True
 
 
 def slot_is_reliably_vacant(slot):
