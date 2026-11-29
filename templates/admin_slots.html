@@ -24,7 +24,7 @@
     </div>
     <p class="help">Gate: {{s.gate_state or 'Unknown'}}</p>
     <p class="help">
-      Sensor: {{s.sensor_updated_at.strftime('%d %b %H:%M:%S') if
+      Sensor: {{(s.sensor_updated_at|ist('%d %b %H:%M:%S') ~ ' IST') if
       s.sensor_updated_at else 'No reading received'}}
     </p>
     <div style="display: flex; gap: 6px; flex-wrap: wrap">
