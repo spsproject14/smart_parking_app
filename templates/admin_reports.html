@@ -35,7 +35,7 @@
           <th style="text-align: left; padding: 14px">Reported By</th>
           <th style="text-align: left; padding: 14px">Slot</th>
           <th style="text-align: left; padding: 14px">Description</th>
-          <th style="text-align: left; padding: 14px">Date &amp; Time</th>
+          <th style="text-align: left; padding: 14px">Date &amp; Time (IST)</th>
           <th style="text-align: left; padding: 14px">Status</th>
           <th style="text-align: left; padding: 14px">Action</th>
         </tr>
@@ -78,8 +78,7 @@
           </td>
 
           <td style="padding: 14px; white-space: nowrap">
-            {% if r.created_at %} {{ r.created_at.strftime('%d %b %Y, %I:%M %p')
-            }} {% else %} — {% endif %}
+            {{ r.created_at|ist('%d %b %Y, %I:%M %p') }}
           </td>
 
           <td style="padding: 14px; white-space: nowrap">
