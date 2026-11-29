@@ -75,6 +75,53 @@ sensor_events = db["sensor_events"] if db is not None else None
 def now_utc():
     return datetime.now(timezone.utc)
 
+
+def to_ist(value):
+    """Convert a datetime (UTC / tz-aware / naive-as-UTC) to IST (UTC+5:30)."""
+    if not isinstance(value, datetime):
+        return value
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(LOCAL_TZ)
+
+
+@app.template_filter("ist")
+def ist_filter(value, fmt="%d %b %Y, %I:%M %p"):
+    """Jinja filter: {{ some_datetime|ist('%d %b %Y %H:%M') }} -> IST text."""
+    if not value:
+        return "—"
+    if isinstance(value, datetime):
+        return to_ist(value).strftime(fmt)
+    return str(value)
+
+
+def user_info_map(user_ids):
+    """Return {user_id: {"name": ..., "email": ...}} for the given user ids."""
+    object_ids = []
+    for uid in {str(u) for u in user_ids if u}:
+        try:
+            object_ids.append(ObjectId(uid))
+        except Exception:
+            pass
+    result = {}
+    if object_ids and users is not None:
+        for u in users.find({"_id": {"$in": object_ids}}, {"name": 1, "email": 1}):
+            result[str(u["_id"])] = {
+                "name": u.get("name") or u.get("email") or "Unnamed user",
+                "email": u.get("email") or "",
+            }
+    return result
+
+
+def attach_user_names(rows):
+    """Add user_name / user_email to each row that has a user_id."""
+    info = user_info_map(r.get("user_id") for r in rows)
+    for r in rows:
+        u = info.get(str(r.get("user_id")))
+        r["user_name"] = u["name"] if u else "Unknown user"
+        r["user_email"] = u["email"] if u else ""
+    return rows
+
 def cleanup_expired_waitlist():
     """Mark ended pending waitlist requests as EXPIRED; never delete them."""
     if waitlist is None:
@@ -793,7 +840,9 @@ def dashboard():
         current_bookings=current,
         slots=slot_docs,
         my_waitlist=my_waitlist,
-        wallet_balance=money(user.get("wallet_balance", 0))
+        wallet_balance=money(user.get("wallet_balance", 0)),
+        parking_rate=float(PARKING_RATE),
+        max_booking_hours=MAX_BOOKING_DURATION_HOURS,
     )
 
 @app.route("/waitlist/<waitlist_id>/cancel", methods=["POST"])
@@ -1511,7 +1560,9 @@ def admin_bookings_page():
         "admin_bookings.html",
         page="admin_bookings",
         user=None,
-        admin_bookings=list(bookings.find().sort("created_at", -1).limit(500)),
+        admin_bookings=attach_user_names(
+            list(bookings.find().sort("created_at", -1).limit(500))
+        ),
     )
 
 
@@ -1537,7 +1588,9 @@ def admin_transactions_page():
         "admin_transactions.html",
         page="admin_transactions",
         user=None,
-        admin_transactions=list(transactions.find().sort("created_at", -1).limit(500)),
+        admin_transactions=attach_user_names(
+            list(transactions.find().sort("created_at", -1).limit(500))
+        ),
     )
 
 
@@ -1667,11 +1720,21 @@ def export_admin(kind, fmt):
     if kind not in collections or fmt not in ("csv", "pdf"):
         return "Unsupported export", 400
     rows = list(collections[kind].find().limit(10000))
+    if kind in ("bookings", "transactions"):
+        attach_user_names(rows)
+
+    def _export_value(v):
+        if isinstance(v, datetime):
+            return to_ist(v).strftime("%Y-%m-%d %H:%M:%S IST")
+        if isinstance(v, ObjectId):
+            return str(v)
+        return v
+
     normalized = []
     for row in rows:
         normalized.append(
             {
-                k: (str(v) if isinstance(v, (ObjectId, datetime)) else v)
+                k: _export_value(v)
                 for k, v in row.items()
                 if k != "password_hash"
             }
