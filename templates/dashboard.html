@@ -720,7 +720,26 @@
 
   /* ---- Extend modal ---- */
   #extendModal { z-index: 60; }
-  .extend-card { max-width: 460px; max-height: 92vh; overflow-y: auto; }
+  .extend-card {
+    max-width: 460px;
+    max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  /* Calendar sits inside the form (in the normal flow), so the modal scrolls to reach the time row. */
+  .extend-card .flatpickr-wrapper { display: block; width: 100%; }
+  .extend-card .flatpickr-calendar.static {
+    position: relative !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 10px 0 4px !important;
+    box-shadow: none !important;
+  }
+  .extend-card .flatpickr-calendar.static.open { z-index: 1; }
   .extend-readonly {
     padding: 12px 14px; border-radius: 12px; font-weight: 800; font-size: 14px;
     background: var(--chip); color: var(--chip-ink);
@@ -939,7 +958,16 @@
         altFormat: "D, d M Y · h:i K",
         disableMobile: true,
         allowInput: false,
+        static: true,            // render inside the modal so the modal can scroll to it
         onChange: recalc,
+        onOpen: function () {
+          // Make sure the whole calendar, including the time row, is visible.
+          setTimeout(function () {
+            if (picker && picker.calendarContainer) {
+              picker.calendarContainer.scrollIntoView({ block: "nearest", behavior: "smooth" });
+            }
+          }, 60);
+        },
       });
     }
 
