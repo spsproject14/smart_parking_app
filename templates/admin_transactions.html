@@ -32,9 +32,9 @@
           <th style="text-align: left; padding: 14px">#</th>
           <th style="text-align: left; padding: 14px">Transaction Type</th>
           <th style="text-align: left; padding: 14px">Description</th>
-          <th style="text-align: left; padding: 14px">User ID</th>
+          <th style="text-align: left; padding: 14px">User</th>
           <th style="text-align: right; padding: 14px">Amount</th>
-          <th style="text-align: left; padding: 14px">Date &amp; Time</th>
+          <th style="text-align: left; padding: 14px">Date &amp; Time (IST)</th>
         </tr>
       </thead>
 
@@ -49,7 +49,10 @@
 
           <td style="padding: 14px; min-width: 180px">{{ t.note or '—' }}</td>
 
-          <td style="padding: 14px; white-space: nowrap">{{ t.user_id }}</td>
+          <td style="padding: 14px; white-space: nowrap">
+            <strong>{{ t.user_name }}</strong>
+            {% if t.user_email %}<div class="muted" style="font-size: 12px; margin-top: 3px">{{ t.user_email }}</div>{% endif %}
+          </td>
 
           <td
             style="padding:14px; text-align:right; white-space:nowrap;
@@ -60,8 +63,7 @@
           </td>
 
           <td style="padding: 14px; white-space: nowrap">
-            {% if t.created_at %} {{ t.created_at.strftime('%d %b %Y, %I:%M %p')
-            }} {% else %} — {% endif %}
+            {{ t.created_at|ist('%d %b %Y, %I:%M %p') }}
           </td>
         </tr>
         {% else %}
