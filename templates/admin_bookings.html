@@ -23,12 +23,12 @@
   <table>
     <thead>
       <tr>
-        <th>User ID</th>
+        <th>User</th>
         <th>Slot</th>
-        <th>Start</th>
-        <th>End</th>
-        <th>Entry</th>
-        <th>Exit</th>
+        <th>Start (IST)</th>
+        <th>End (IST)</th>
+        <th>Entry (IST)</th>
+        <th>Exit (IST)</th>
         <th>Booking amount</th>
         <th>Penalties</th>
         <th>Status</th>
@@ -37,19 +37,20 @@
     <tbody>
       {% for b in admin_bookings %}
       <tr>
-        <td>{{b.user_id}}</td>
+        <td style="white-space: nowrap">
+          <strong>{{b.user_name}}</strong>
+          {% if b.user_email %}<div class="muted" style="font-size: 12px; margin-top: 3px">{{b.user_email}}</div>{% endif %}
+        </td>
         <td><strong>{{b.slot_id}}</strong></td>
         <td>
-          {{b.start_at.strftime('%d %b %Y %H:%M') if b.start_at else '—'}}
+          {{b.start_at|ist('%d %b %Y %H:%M')}}
         </td>
-        <td>{{b.end_at.strftime('%d %b %Y %H:%M') if b.end_at else '—'}}</td>
+        <td>{{b.end_at|ist('%d %b %Y %H:%M')}}</td>
         <td>
-          {{b.actual_entry_at.strftime('%d %b %Y %H:%M') if b.actual_entry_at
-          else '—'}}
+          {{b.actual_entry_at|ist('%d %b %Y %H:%M')}}
         </td>
         <td>
-          {{b.actual_exit_at.strftime('%d %b %Y %H:%M') if b.actual_exit_at else
-          '—'}}
+          {{b.actual_exit_at|ist('%d %b %Y %H:%M')}}
         </td>
         <td>₹{{'%.2f'|format(b.booking_amount or 0)}}</td>
         <td>
