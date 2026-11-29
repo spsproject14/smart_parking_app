@@ -123,7 +123,11 @@
 <div class="booking-list">
   {% for b in current_bookings %}
   <div class="booking-row"
-       data-booking-end="{{ b.end_at.isoformat() if b.end_at else '' }}">
+       data-booking-end="{{ b.end_at.isoformat() if b.end_at else '' }}"
+       data-booking-id="{{ b._id }}"
+       data-booking-slot="{{ b.slot_id }}"
+       data-booking-status="{{ b.status }}"
+       data-booking-start="{{ b.start_at.isoformat() if b.start_at else '' }}">
 
     <div class="booking-slot">
       <div class="slot-badge">{{ b.slot_id }}</div>
@@ -161,10 +165,15 @@
 
       <div class="full">
         <div class="time-label">Time remaining</div>
-        <div class="countdown"
+        <div class="countdown countdown-clickable"
+             role="button" tabindex="0"
+             title="Click to open the timer"
+             onclick="openTimerModal(this.closest('.booking-row'))"
+             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTimerModal(this.closest('.booking-row'));}"
              data-countdown="{{ b.end_at.isoformat() if b.end_at else '' }}">
           Calculating…
         </div>
+        <div class="timer-hint"><i class="fa-regular fa-hand-pointer"></i> Tap the timer to expand</div>
 
         <div class="timer-note reminder" style="display: none">
           <i class="fa-regular fa-bell"></i>
@@ -194,7 +203,7 @@
       {% endif %}
 
       <button class="btn btn-outline btn-sm"
-              onclick="showExtend('{{ b._id }}','{{ b.end_at.isoformat() }}')">
+              onclick="openExtendModal(this.closest('.booking-row'))">
         <i class="fa-regular fa-clock"></i> Extend
       </button>
     </div>
@@ -503,5 +512,507 @@
     }
   }
 </style>
+
+<!-- ===================== Timer popup ===================== -->
+<div class="modal" id="timerModal" role="dialog" aria-modal="true" aria-labelledby="timerTitle">
+  <div class="timer-card">
+    <button type="button" class="timer-close" onclick="closeTimerModal()" aria-label="Close timer">
+      <i class="fa-solid fa-xmark"></i>
+    </button>
+
+    <div class="timer-head">
+      <span class="timer-slot" id="timerSlot">P1</span>
+      <div>
+        <div class="timer-title" id="timerTitle">Parking timer</div>
+        <div class="timer-sub" id="timerStatus">Reserved parking</div>
+      </div>
+    </div>
+
+    <div class="timer-dial" id="timerDial">
+      <svg viewBox="0 0 300 300" aria-hidden="true">
+        <g id="timerTicks"></g>
+        <circle cx="150" cy="150" r="98" class="dial-face"/>
+        <g id="timerHand">
+          <line x1="150" y1="14" x2="150" y2="168" class="hand-line"/>
+          <circle cx="150" cy="150" r="7" class="hand-dot"/>
+        </g>
+      </svg>
+      <div class="timer-readout">
+        <div class="timer-days" id="timerDays"></div>
+        <div class="timer-time" id="timerTime">00:00:00</div>
+        <div class="timer-caption" id="timerCaption">time remaining</div>
+      </div>
+    </div>
+
+    <div class="timer-meta">
+      <div>
+        <span>Starts</span>
+        <strong id="timerStart">—</strong>
+      </div>
+      <div>
+        <span>Ends</span>
+        <strong id="timerEnd">—</strong>
+      </div>
+    </div>
+
+    <div class="timer-warning" id="timerWarning" style="display:none">
+      <i class="fa-regular fa-bell"></i> Your booking ends in 10 minutes or less.
+    </div>
+
+    <div class="timer-actions">
+      <button type="button" class="btn btn-primary" onclick="extendFromTimer()">
+        <i class="fa-regular fa-clock"></i> Extend time
+      </button>
+      <button type="button" class="btn btn-outline timer-btn-ghost" onclick="closeTimerModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== Extend modal ===================== -->
+<div class="modal" id="extendModal" role="dialog" aria-modal="true" aria-labelledby="extendTitle">
+  <div class="modal-card extend-card">
+    <button type="button" class="modal-close" onclick="closeExtendModal()" aria-label="Close">
+      <i class="fa-solid fa-xmark"></i>
+    </button>
+
+    <div class="section-head" style="margin-top: 0">
+      <div>
+        <h3 id="extendTitle"><i class="fa-regular fa-clock"></i> Extend booking</h3>
+        <p>Select a new end time for slot <strong id="extendSlot">—</strong>.</p>
+      </div>
+    </div>
+
+    <form method="post" id="extendForm" novalidate>
+      <div class="booking-limit-note">
+        <i class="fa-solid fa-circle-info"></i>
+        <span>
+          A booking can last up to <strong>{{ max_booking_hours or 48 }} hours</strong>
+          from its original start time. The extra time is charged at
+          <strong>₹{{ '%.0f'|format(parking_rate or 20) }} per hour</strong>
+          (partial hours rounded up) and deducted from your wallet.
+        </span>
+      </div>
+
+      <div class="form-grid">
+        <div class="field full">
+          <label>Current end time</label>
+          <div class="extend-readonly" id="extendCurrentEnd">—</div>
+        </div>
+
+        <div class="field full">
+          <label for="extendEndAt">New end date &amp; time</label>
+          <input type="text" id="extendEndAt" class="date-time-picker"
+                 placeholder="Select new end date and time" autocomplete="off" />
+          <input type="hidden" name="new_end_at" id="extendNewEndIso" />
+          <span class="help" id="extendHelp">Choose a time later than your current end time.</span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="extend-cost-row">
+        <div>
+          <div class="muted" style="font-size: 12px; font-weight: 800">Estimated extension cost</div>
+          <div style="font-size: 27px; font-weight: 900" id="extendCost">₹0.00</div>
+          <div class="muted" style="font-size: 11px" id="extendHours">0 extra hour(s)</div>
+        </div>
+        <div class="muted" style="font-size: 11px; text-align: right">
+          Wallet balance<br />
+          <strong style="font-size: 14px">₹{{ '%.2f'|format(wallet_balance or 0) }}</strong>
+        </div>
+      </div>
+
+      <div class="extend-warn" id="extendWarn" style="display:none"></div>
+
+      <button type="submit" class="btn btn-primary" style="width: 100%" id="extendSubmit">
+        <i class="fa-solid fa-lock"></i> Confirm extension &amp; pay
+      </button>
+    </form>
+  </div>
+</div>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" />
+<style>
+  /* ---- Clickable countdown ---- */
+  .countdown-clickable {
+    display: inline-block;
+    cursor: pointer;
+    padding: 4px 12px;
+    margin: 2px 0;
+    border-radius: 10px;
+    background: rgba(99, 102, 241, 0.10);
+    border: 1px solid rgba(99, 102, 241, 0.25);
+    transition: transform .15s ease, background .15s ease;
+  }
+  .countdown-clickable:hover { background: rgba(99, 102, 241, 0.18); transform: translateY(-1px); }
+  .countdown-clickable:focus-visible { outline: 3px solid rgba(99, 102, 241, .55); outline-offset: 2px; }
+  .timer-hint { font-size: 10px; color: var(--muted); margin-top: 4px; font-weight: 700; }
+
+  /* ---- Timer popup ---- */
+  #timerModal { z-index: 60; }
+  .timer-card {
+    position: relative;
+    width: 100%;
+    max-width: 400px;
+    padding: 24px 22px 22px;
+    border-radius: 28px;
+    color: #fff;
+    background: radial-gradient(120% 90% at 50% 0%, #1b1f3a 0%, #0b0d1a 55%, #05060d 100%);
+    box-shadow: 0 30px 90px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06);
+    animation: timerPop .22s ease-out;
+  }
+  @keyframes timerPop { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+  .timer-close {
+    position: absolute; right: 16px; top: 16px;
+    width: 34px; height: 34px; border: 0; border-radius: 12px;
+    background: rgba(255, 255, 255, .08); color: #cbd5e1; cursor: pointer;
+  }
+  .timer-close:hover { background: rgba(255, 255, 255, .16); }
+  .timer-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .timer-slot {
+    min-width: 44px; height: 44px; display: grid; place-items: center;
+    border-radius: 14px; font-weight: 900; background: #6366f1; color: #fff;
+  }
+  .timer-title { font-weight: 900; font-size: 15px; }
+  .timer-sub { font-size: 12px; color: #94a3b8; font-weight: 700; }
+
+  .timer-dial { position: relative; width: 100%; max-width: 320px; margin: 6px auto 4px; aspect-ratio: 1; }
+  .timer-dial svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .timer-dial .dial-face { fill: #222326; stroke: rgba(255, 255, 255, .12); stroke-width: 1.5; }
+  .timer-dial .tick { stroke: rgba(255, 255, 255, .22); stroke-width: 3; stroke-linecap: butt; }
+  .timer-dial .tick.major { stroke: rgba(255, 255, 255, .55); stroke-width: 4; }
+  .timer-dial .tick.on { stroke: rgba(165, 168, 255, .95); }
+  .timer-dial .hand-line { stroke: #6366f1; stroke-width: 4; stroke-linecap: round; }
+  .timer-dial .hand-dot { fill: #6366f1; }
+  .timer-dial.warn .hand-line { stroke: #f59e0b; }
+  .timer-dial.warn .hand-dot { fill: #f59e0b; }
+  .timer-dial.warn .tick.on { stroke: rgba(251, 191, 36, .95); }
+  .timer-dial.ended .hand-line { stroke: #ef4444; }
+  .timer-dial.ended .hand-dot { fill: #ef4444; }
+  #timerHand { transform-origin: 150px 150px; }
+
+  .timer-readout {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; pointer-events: none;
+    padding-bottom: 18px;
+  }
+  .timer-time {
+    font-size: clamp(30px, 9vw, 40px); font-weight: 700; letter-spacing: 1px;
+    font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px rgba(0, 0, 0, .5);
+  }
+  .timer-days { font-size: 12px; font-weight: 800; color: #a5b4fc; min-height: 0; }
+  .timer-caption { font-size: 11px; color: #94a3b8; font-weight: 700; margin-top: 2px; }
+
+  .timer-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+  .timer-meta > div {
+    background: rgba(255, 255, 255, .05); border-radius: 14px; padding: 10px 12px;
+    border: 1px solid rgba(255, 255, 255, .06);
+  }
+  .timer-meta span { display: block; font-size: 10px; color: #94a3b8; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; }
+  .timer-meta strong { display: block; font-size: 12px; margin-top: 3px; }
+  .timer-warning {
+    padding: 10px 12px; border-radius: 12px; font-size: 12px; font-weight: 700;
+    background: rgba(245, 158, 11, .14); color: #fbbf24; margin-bottom: 12px;
+  }
+  .timer-actions { display: flex; gap: 10px; }
+  .timer-actions .btn { flex: 1; justify-content: center; }
+  .timer-btn-ghost { color: #e2e8f0 !important; border-color: rgba(255, 255, 255, .2) !important; background: transparent !important; }
+
+  /* ---- Extend modal ---- */
+  #extendModal { z-index: 60; }
+  .extend-card { max-width: 460px; max-height: 92vh; overflow-y: auto; }
+  .extend-readonly {
+    padding: 12px 14px; border-radius: 12px; font-weight: 800; font-size: 14px;
+    background: var(--chip); color: var(--chip-ink);
+  }
+  .extend-cost-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px;
+  }
+  .extend-warn {
+    padding: 10px 12px; border-radius: 12px; margin-bottom: 14px; font-size: 12px; font-weight: 700;
+    background: rgba(220, 38, 38, .1); color: #dc2626;
+  }
+  .booking-limit-note {
+    display: flex; gap: 9px; align-items: flex-start; padding: 12px 14px; margin-bottom: 16px;
+    border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 13px;
+    background: rgba(59, 130, 246, 0.07); color: var(--muted); font-size: 11px; line-height: 1.6;
+  }
+  .booking-limit-note i { color: var(--blue); margin-top: 2px; }
+  .date-time-picker { cursor: pointer; min-height: 46px; background: rgba(255, 255, 255, 0.78) !important; }
+  .dark .date-time-picker { color: #e5edf9 !important; background: rgba(17, 28, 46, 0.78) !important; border-color: rgba(148, 163, 184, 0.28) !important; }
+
+  /* Flatpickr (same look as the booking page) */
+  .flatpickr-calendar {
+    box-sizing: border-box !important; width: 323px !important; max-width: calc(100vw - 16px) !important;
+    border: 1px solid rgba(148, 163, 184, 0.28) !important; border-radius: 18px !important; padding: 8px !important;
+    box-shadow: 0 22px 60px rgba(15, 23, 42, 0.22) !important; font-family: "Nunito", sans-serif !important;
+    overflow: visible !important;
+  }
+  .flatpickr-calendar.open { z-index: 100001 !important; }
+  .flatpickr-calendar .flatpickr-innerContainer,
+  .flatpickr-calendar .flatpickr-rContainer,
+  .flatpickr-calendar .flatpickr-days,
+  .flatpickr-calendar .dayContainer {
+    width: 100% !important; min-width: 0 !important; max-width: 100% !important; box-sizing: border-box !important;
+  }
+  .flatpickr-calendar .dayContainer { justify-content: space-around !important; }
+  .flatpickr-calendar .flatpickr-day {
+    flex: 0 0 14.285714% !important; max-width: 14.285714% !important; box-sizing: border-box !important;
+    border-radius: 10px !important; font-weight: 700;
+  }
+  .flatpickr-day.selected { background: #2563eb !important; border-color: #2563eb !important; }
+  .dark .flatpickr-calendar { background: #111c2e !important; border-color: #34445e !important; }
+  .dark .flatpickr-calendar,
+  .dark .flatpickr-calendar .flatpickr-month,
+  .dark .flatpickr-calendar .flatpickr-weekday,
+  .dark .flatpickr-calendar .flatpickr-current-month,
+  .dark .flatpickr-calendar .flatpickr-time,
+  .dark .flatpickr-calendar .flatpickr-time input,
+  .dark .flatpickr-calendar .flatpickr-time .flatpickr-am-pm { color: #e5edf9 !important; fill: #e5edf9 !important; }
+  .dark .flatpickr-calendar .flatpickr-current-month input.cur-year,
+  .dark .flatpickr-calendar .flatpickr-current-month .flatpickr-monthDropdown-months {
+    color: #f8fafc !important; background: transparent !important; -webkit-text-fill-color: #f8fafc !important;
+  }
+  .dark .flatpickr-day { color: #dbeafe !important; }
+  .dark .flatpickr-day:hover { background: #263b5d !important; border-color: #263b5d !important; }
+  .dark .flatpickr-day.flatpickr-disabled,
+  .dark .flatpickr-day.prevMonthDay,
+  .dark .flatpickr-day.nextMonthDay { color: #64748b !important; }
+  .dark .flatpickr-months .flatpickr-prev-month,
+  .dark .flatpickr-months .flatpickr-next-month { color: #cbd5e1 !important; fill: #cbd5e1 !important; }
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script>
+  (function () {
+    const RATE = {{ (parking_rate or 20)|float }};
+    const WALLET = {{ (wallet_balance or 0)|float }};
+    const MAX_HOURS = {{ max_booking_hours or 48 }};
+    const fmt = (d) => d.toLocaleString([], {
+      weekday: "short", day: "2-digit", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    });
+
+    /* ------------------------- Timer popup ------------------------- */
+    const timerModal = document.getElementById("timerModal");
+    const ticksG = document.getElementById("timerTicks");
+    const handG = document.getElementById("timerHand");
+    const dial = document.getElementById("timerDial");
+    const ticks = [];
+    if (ticksG) {
+      const NS = "http://www.w3.org/2000/svg";
+      for (let i = 0; i < 60; i++) {
+        const major = i % 5 === 0;
+        const a = (i * 6 * Math.PI) / 180;
+        const r1 = 142, r2 = major ? 122 : 130;
+        const l = document.createElementNS(NS, "line");
+        l.setAttribute("x1", 150 + r1 * Math.sin(a));
+        l.setAttribute("y1", 150 - r1 * Math.cos(a));
+        l.setAttribute("x2", 150 + r2 * Math.sin(a));
+        l.setAttribute("y2", 150 - r2 * Math.cos(a));
+        l.setAttribute("class", "tick" + (major ? " major" : ""));
+        ticksG.appendChild(l);
+        ticks.push(l);
+      }
+    }
+
+    let timerRow = null, timerEnd = 0, raf = null;
+
+    function pad(n) { return String(n).padStart(2, "0"); }
+
+    function drawTimer() {
+      if (!timerRow) return;
+      const rem = timerEnd - Date.now();
+      const ended = rem <= 0;
+      const total = ended ? 0 : Math.floor(rem / 1000);
+      const d = Math.floor(total / 86400);
+      const h = Math.floor((total % 86400) / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+
+      document.getElementById("timerTime").textContent = pad(h) + ":" + pad(m) + ":" + pad(s);
+      document.getElementById("timerDays").textContent = d ? d + (d === 1 ? " day" : " days") : "";
+      document.getElementById("timerCaption").textContent = ended ? "reservation time ended" : "time remaining";
+
+      // Second hand sweeps once per minute, ticks behind it light up.
+      const frac = ended ? 0 : 1 - (rem % 60000) / 60000;
+      const angle = frac * 360;
+      handG.style.transform = "rotate(" + angle + "deg)";
+      for (let i = 0; i < 60; i++) ticks[i].classList.toggle("on", i * 6 <= angle && !ended && angle > 0);
+
+      dial.classList.toggle("warn", !ended && rem <= 600000);
+      dial.classList.toggle("ended", ended);
+      document.getElementById("timerWarning").style.display = !ended && rem <= 600000 ? "block" : "none";
+      raf = requestAnimationFrame(drawTimer);
+    }
+
+    window.openTimerModal = function (row) {
+      if (!row) return;
+      timerRow = row;
+      timerEnd = new Date(row.dataset.bookingEnd).getTime();
+      const st = row.dataset.bookingStart ? new Date(row.dataset.bookingStart) : null;
+      document.getElementById("timerSlot").textContent = row.dataset.bookingSlot || "—";
+      document.getElementById("timerStatus").textContent =
+        row.dataset.bookingStatus === "ACTIVE" ? "Active parking" : "Reserved parking";
+      document.getElementById("timerStart").textContent = st && !isNaN(st) ? fmt(st) : "—";
+      document.getElementById("timerEnd").textContent = fmt(new Date(timerEnd));
+      timerModal.classList.add("show");
+      document.body.style.overflow = "hidden";
+      cancelAnimationFrame(raf);
+      drawTimer();
+    };
+
+    window.closeTimerModal = function () {
+      timerModal.classList.remove("show");
+      cancelAnimationFrame(raf);
+      document.body.style.overflow = "";
+      timerRow = null;
+    };
+
+    window.extendFromTimer = function () {
+      const row = timerRow;
+      closeTimerModal();
+      openExtendModal(row);
+    };
+
+    timerModal.addEventListener("mousedown", (e) => { if (e.target === timerModal) closeTimerModal(); });
+
+    /* ------------------------- Extend modal ------------------------- */
+    const extendModal = document.getElementById("extendModal");
+    const extendForm = document.getElementById("extendForm");
+    const endInput = document.getElementById("extendEndAt");
+    const isoInput = document.getElementById("extendNewEndIso");
+    const costEl = document.getElementById("extendCost");
+    const hoursEl = document.getElementById("extendHours");
+    const warnEl = document.getElementById("extendWarn");
+    const helpEl = document.getElementById("extendHelp");
+    const submitBtn = document.getElementById("extendSubmit");
+    let currentEnd = null, bookingStart = null, maxEnd = null, picker = null;
+
+    function setWarn(msg) {
+      warnEl.textContent = msg || "";
+      warnEl.style.display = msg ? "block" : "none";
+    }
+
+    function recalc() {
+      const chosen = picker && picker.selectedDates[0];
+      isoInput.value = "";
+      setWarn("");
+      submitBtn.disabled = false;
+
+      if (!chosen) {
+        costEl.textContent = "₹0.00";
+        hoursEl.textContent = "0 extra hour(s)";
+        return;
+      }
+      if (chosen <= currentEnd) {
+        costEl.textContent = "₹0.00";
+        hoursEl.textContent = "0 extra hour(s)";
+        setWarn("New end time must be later than the current end time.");
+        submitBtn.disabled = true;
+        return;
+      }
+      if (chosen > maxEnd) {
+        setWarn("Total booking duration cannot exceed " + MAX_HOURS + " hours.");
+        submitBtn.disabled = true;
+        return;
+      }
+      const hours = Math.ceil((chosen - currentEnd) / 3600000);
+      const cost = hours * RATE;
+      costEl.textContent = "₹" + cost.toFixed(2);
+      hoursEl.textContent = hours + " extra hour(s)";
+      isoInput.value = chosen.toISOString();
+      if (cost > WALLET) {
+        setWarn("Insufficient wallet balance. You need ₹" + (cost - WALLET).toFixed(2) + " more.");
+        submitBtn.disabled = true;
+      }
+    }
+
+    function ensurePicker() {
+      if (picker || typeof flatpickr === "undefined") return;
+      picker = flatpickr(endInput, {
+        enableTime: true,
+        time_24hr: false,
+        minuteIncrement: 5,
+        dateFormat: "Y-m-d\\TH:i",
+        altInput: true,
+        altFormat: "D, d M Y · h:i K",
+        disableMobile: true,
+        allowInput: false,
+        onChange: recalc,
+      });
+    }
+
+    window.openExtendModal = function (row) {
+      if (!row) return;
+      ensurePicker();
+      currentEnd = new Date(row.dataset.bookingEnd);
+      bookingStart = new Date(row.dataset.bookingStart || row.dataset.bookingEnd);
+      maxEnd = new Date(bookingStart.getTime() + MAX_HOURS * 3600000);
+
+      extendForm.action = "/booking/" + row.dataset.bookingId + "/extend";
+      document.getElementById("extendSlot").textContent = row.dataset.bookingSlot || "";
+      document.getElementById("extendCurrentEnd").textContent = fmt(currentEnd);
+
+      if (picker) {
+        picker.clear();
+        picker.set("minDate", currentEnd);
+        picker.set("maxDate", maxEnd);
+        picker.jumpToDate(currentEnd);
+      }
+      recalc();
+
+      if (currentEnd >= maxEnd) {
+        helpEl.textContent = "This booking has already reached the " + MAX_HOURS + "-hour maximum.";
+        submitBtn.disabled = true;
+      } else {
+        helpEl.textContent = "You can extend until " + fmt(maxEnd) + ".";
+      }
+      extendModal.classList.add("show");
+      document.body.style.overflow = "hidden";
+    };
+
+    window.closeExtendModal = function () {
+      extendModal.classList.remove("show");
+      document.body.style.overflow = "";
+      if (picker) picker.close();
+    };
+
+    extendModal.addEventListener("mousedown", (e) => { if (e.target === extendModal) closeExtendModal(); });
+
+    extendForm.addEventListener("submit", function (event) {
+      const chosen = picker && picker.selectedDates[0];
+      if (!chosen) {
+        event.preventDefault();
+        alert("Please select the new end date and time.");
+        if (picker) picker.open();
+        return;
+      }
+      if (chosen <= currentEnd || chosen > maxEnd) {
+        event.preventDefault();
+        alert("Choose an end time after the current end time and within " + MAX_HOURS + " hours of the booking start.");
+        return;
+      }
+      const hours = Math.ceil((chosen - currentEnd) / 3600000);
+      const cost = hours * RATE;
+      if (cost > WALLET) {
+        event.preventDefault();
+        alert("Insufficient wallet balance for this extension.");
+        return;
+      }
+      isoInput.value = chosen.toISOString();
+      if (!confirm("Extend booking by " + hours + " hour(s)? Total: ₹" + cost.toFixed(2) +
+                   ". This amount will be deducted from your wallet.")) {
+        event.preventDefault();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (timerModal.classList.contains("show")) closeTimerModal();
+      else if (extendModal.classList.contains("show")) closeExtendModal();
+    });
+  })();
+</script>
 
 {% endblock %}
