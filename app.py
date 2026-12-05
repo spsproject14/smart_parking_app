@@ -85,6 +85,29 @@ def to_ist(value):
     return value.astimezone(LOCAL_TZ)
 
 
+def _as_utc(value):
+    """Return a tz-aware UTC datetime (naive values are treated as UTC)."""
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def booking_gate_window_state(booking, at=None):
+    """Return 'upcoming', 'live' or 'ended' for a booking's start/end window."""
+    at = at or now_utc()
+    start = _as_utc(booking.get("start_at"))
+    end = _as_utc(booking.get("end_at"))
+    if start is None or end is None:
+        return "ended"
+    if at < start:
+        return "upcoming"
+    if at >= end:
+        return "ended"
+    return "live"
+
+
 @app.template_filter("ist")
 def ist_filter(value, fmt="%d %b %Y, %I:%M %p"):
     """Jinja filter: {{ some_datetime|ist('%d %b %Y %H:%M') }} -> IST text."""
@@ -777,6 +800,14 @@ def dashboard():
         }).sort("start_at", 1)
     )
 
+    # The entry gate may only be opened between start time and end time.
+    _gate_now = now_utc()
+    for _b in current:
+        _b["can_open_gate"] = (
+            _b.get("status") == "BOOKED"
+            and booking_gate_window_state(_b, _gate_now) == "live"
+        )
+
     # Live parking slots
     slot_docs = list(slots.find())
 
@@ -1046,6 +1077,19 @@ def web_entry(booking_id):
         b = None
     if not b:
         flash("No eligible booking found.", "error")
+        return redirect(url_for("dashboard"))
+    # Gate can only be opened while the booking is running (start <= now < end).
+    _window = booking_gate_window_state(b)
+    if _window == "upcoming":
+        flash(
+            "Your booking has not started yet. The gate can only be opened between "
+            f"{to_ist(b['start_at']).strftime('%d %b %Y, %I:%M %p')} and "
+            f"{to_ist(b['end_at']).strftime('%d %b %Y, %I:%M %p')}.",
+            "error",
+        )
+        return redirect(url_for("dashboard"))
+    if _window == "ended":
+        flash("Your booking time has ended. The gate can no longer be opened.", "error")
         return redirect(url_for("dashboard"))
     slot = slots.find_one({"_id": b["slot_id"]})
     if not slot_sensor_is_fresh(slot):
