@@ -115,7 +115,7 @@
 <div class="section-head">
   <div>
     <h3>Current bookings</h3>
-    <p>Manage upcoming and active parking sessions.</p>
+    <p>Manage upcoming and active parking sessions (latest first).</p>
   </div>
 </div>
 
@@ -211,6 +211,16 @@
               onclick="openExtendModal(this.closest('.booking-row'))">
         <i class="fa-regular fa-clock"></i> Extend
       </button>
+
+      {% if b.can_cancel %}
+      <form method="post"
+            action="{{ url_for('cancel_booking', booking_id=b._id) }}"
+            onsubmit="return confirm('Cancel this booking for slot {{ b.slot_id }}?{% if b.cancel_refund_amount > 0 %} ₹{{ '%.2f'|format(b.cancel_refund_amount) }} will be refunded to your wallet.{% else %} No refund applies because the booking time has already started.{% endif %}');">
+        <button type="submit" class="btn btn-danger btn-sm">
+          <i class="fa-solid fa-ban"></i> Cancel booking
+        </button>
+      </form>
+      {% endif %}
     </div>
   </div>
   {% endfor %}
@@ -773,7 +783,19 @@
   }
   .booking-limit-note i { color: var(--blue); margin-top: 2px; }
   .date-time-picker { cursor: pointer; min-height: 46px; background: rgba(255, 255, 255, 0.78) !important; }
-  .dark .date-time-picker { color: #e5edf9 !important; background: rgba(17, 28, 46, 0.78) !important; border-color: rgba(148, 163, 184, 0.28) !important; }
+  /* Extension date field: readable text in BOTH light and dark themes */
+  #extendModal input.date-time-picker {
+    color: #17233c !important; -webkit-text-fill-color: #17233c !important;
+    caret-color: #17233c; background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important; opacity: 1 !important;
+  }
+  #extendModal input.date-time-picker::placeholder { color: #64748b !important; opacity: 1; }
+  body.dark #extendModal input.date-time-picker {
+    color: #f1f5f9 !important; -webkit-text-fill-color: #f1f5f9 !important;
+    caret-color: #f1f5f9; background: #111c2e !important;
+    border-color: #475569 !important; color-scheme: dark;
+  }
+  body.dark #extendModal input.date-time-picker::placeholder { color: #94a3b8 !important; opacity: 1; }
 
   /* Flatpickr (same look as the booking page) */
   .flatpickr-calendar {
