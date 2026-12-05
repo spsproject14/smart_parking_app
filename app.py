@@ -56,6 +56,9 @@ MAX_BOOKING_ADVANCE_DAYS = 30
 MAX_BOOKING_DURATION_HOURS = 48
 # An extension may add at most this many days beyond the current end time.
 MAX_EXTENSION_DAYS = 3
+# Share of the booking amount refunded when a user cancels AFTER the start time
+# (before the start time the full amount is always refunded).
+CANCEL_REFUND_PERCENT_AFTER_START = 0
 
 client = (
     MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000, tz_aware=True)
@@ -108,6 +111,27 @@ def booking_gate_window_state(booking, at=None):
     if at >= end:
         return "ended"
     return "live"
+
+
+def booking_cancel_refund(booking, at=None):
+    """Refund due if the user cancels now: full before start, else the configured share."""
+    at = at or now_utc()
+    amount = money(booking.get("booking_amount", 0))
+    if booking_gate_window_state(booking, at) == "upcoming":
+        return amount
+    return money(amount * CANCEL_REFUND_PERCENT_AFTER_START / 100)
+
+
+def expire_stale_bookings():
+    """Mark BOOKED reservations whose end time has passed (never used) as EXPIRED.
+
+    Nothing is deleted: expired bookings stay in the booking history. ACTIVE
+    sessions are never touched here because the car is still inside the lot.
+    """
+    bookings.update_many(
+        {"status": "BOOKED", "end_at": {"$lt": now_utc()}},
+        {"$set": {"status": "EXPIRED", "expired_at": now_utc()}},
+    )
 
 
 @app.template_filter("ist")
@@ -794,12 +818,19 @@ def dashboard():
         session.clear()
         return redirect(url_for("login"))
 
-    # Current bookings
+    # Expired (never used) bookings move to the history page.
+    expire_stale_bookings()
+
+    # Current bookings: upcoming / running BOOKED ones and ACTIVE sessions,
+    # newest booking first. Expired bookings are not shown here.
     current = list(
         bookings.find({
             "user_id": str(user["_id"]),
-            "status": {"$in": ["BOOKED", "ACTIVE"]}
-        }).sort("start_at", 1)
+            "$or": [
+                {"status": "ACTIVE"},
+                {"status": "BOOKED", "end_at": {"$gt": now_utc()}},
+            ],
+        }).sort("created_at", -1)
     )
 
     # The entry gate may only be opened between start time and end time.
@@ -809,6 +840,12 @@ def dashboard():
         _b["can_open_gate"] = _b.get("status") == "BOOKED" and _is_live
         # Extension is only allowed while the booking is running.
         _b["can_extend"] = _is_live
+        # Cancel is possible only for BOOKED (car not inside yet) and not expired.
+        _b["can_cancel"] = (
+            _b.get("status") == "BOOKED"
+            and booking_gate_window_state(_b, _gate_now) != "ended"
+        )
+        _b["cancel_refund_amount"] = booking_cancel_refund(_b, _gate_now)
 
     # Live parking slots
     slot_docs = list(slots.find())
@@ -1161,6 +1198,75 @@ def web_entry(booking_id):
         "Entry request sent to the parking controller. Wait for gate confirmation.",
         "success",
     )
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/booking/<booking_id>/cancel", methods=["POST"])
+@login_required
+@db_required
+def cancel_booking(booking_id):
+    user = current_user()
+    try:
+        b = bookings.find_one(
+            {
+                "_id": ObjectId(booking_id),
+                "user_id": str(user["_id"]),
+                "status": "BOOKED",
+            }
+        )
+    except Exception:
+        b = None
+
+    if not b:
+        flash(
+            "Booking not found or it can no longer be cancelled "
+            "(vehicles already inside must use Exit parking).",
+            "error",
+        )
+        return redirect(url_for("dashboard"))
+
+    if booking_gate_window_state(b) == "ended":
+        flash("This booking has already expired and cannot be cancelled.", "error")
+        return redirect(url_for("dashboard"))
+
+    refund_amount = booking_cancel_refund(b)
+
+    # Atomic status change so a double click can never refund twice.
+    result = bookings.update_one(
+        {"_id": b["_id"], "status": "BOOKED"},
+        {
+            "$set": {
+                "status": "CANCELLED",
+                "cancel_reason": "Cancelled by user",
+                "cancelled_at": now_utc(),
+                "refund_amount": refund_amount,
+            }
+        },
+    )
+    if result.modified_count != 1:
+        flash("This booking could not be cancelled. Please refresh and try again.", "error")
+        return redirect(url_for("dashboard"))
+
+    if refund_amount > 0:
+        wallet_credit(
+            user["_id"],
+            refund_amount,
+            "BOOKING_REFUND",
+            f"Refund: booking {b['slot_id']} cancelled",
+            b["_id"],
+            idempotency_key=f"user-cancel-refund:{b['_id']}",
+        )
+        flash(
+            f"Booking for slot {b['slot_id']} cancelled. "
+            f"₹{refund_amount:.2f} refunded to your wallet.",
+            "success",
+        )
+    else:
+        flash(
+            f"Booking for slot {b['slot_id']} cancelled. "
+            "No refund applies because the booking time had already started.",
+            "success",
+        )
     return redirect(url_for("dashboard"))
 
 
@@ -1662,13 +1768,11 @@ def past_bookings_page():
     if session.get("role") == "admin":
         return redirect(url_for("admin_dashboard"))
     user = current_user()
+    expire_stale_bookings()
+    # Booking history: every booking (booked, active, completed, cancelled,
+    # expired, ...) with the latest one first.
     past = list(
-        bookings.find(
-            {
-                "user_id": str(user["_id"]),
-                "status": {"$in": ["COMPLETED", "CANCELLED", "NO_SHOW"]},
-            }
-        )
+        bookings.find({"user_id": str(user["_id"])})
         .sort("created_at", -1)
         .limit(200)
     )
