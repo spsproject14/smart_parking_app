@@ -1759,6 +1759,13 @@
           )
             return;
           if (link.target === "_blank" || link.hasAttribute("download")) return;
+          // File downloads (admin CSV/PDF export) never unload the page, so the
+          // loader would stay on screen forever. Skip it for those links.
+          if (
+            link.hasAttribute("data-no-loader") ||
+            link.pathname.indexOf("/admin/export/") === 0
+          )
+            return;
 
           const href = link.getAttribute("href") || "";
           if (!href || href.startsWith("#") || href.startsWith("javascript:"))
