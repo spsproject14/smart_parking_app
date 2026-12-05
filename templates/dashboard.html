@@ -205,7 +205,9 @@
       </form>
       {% endif %}
 
-      <button class="btn btn-outline btn-sm"
+      <button type="button" class="btn btn-outline btn-sm extend-btn"
+              {% if not b.can_extend %}disabled aria-disabled="true"
+              title="A booking can only be extended between its start and end time"{% endif %}
               onclick="openExtendModal(this.closest('.booking-row'))">
         <i class="fa-regular fa-clock"></i> Extend
       </button>
@@ -432,7 +434,8 @@
 
 <!-- Dashboard Styles -->
 <style>
-  .open-gate-btn:disabled {
+  .open-gate-btn:disabled,
+  .extend-btn:disabled {
     opacity: .45;
     cursor: not-allowed;
     pointer-events: none;
@@ -595,8 +598,8 @@
       <div class="booking-limit-note">
         <i class="fa-solid fa-circle-info"></i>
         <span>
-          A booking can last up to <strong>{{ max_booking_hours or 48 }} hours</strong>
-          from its original start time. The extra time is charged at
+          A running booking can be extended only from its current end time, by up to
+          <strong>{{ max_extension_days or 3 }} days</strong>. The extra time is charged at
           <strong>₹{{ '%.0f'|format(parking_rate or 20) }} per hour</strong>
           (partial hours rounded up) and deducted from your wallet.
         </span>
@@ -818,7 +821,7 @@
   (function () {
     const RATE = {{ (parking_rate or 20)|float }};
     const WALLET = {{ (wallet_balance or 0)|float }};
-    const MAX_HOURS = {{ max_booking_hours or 48 }};
+    const MAX_EXT_DAYS = {{ max_extension_days or 3 }};
     const fmt = (d) => d.toLocaleString([], {
       weekday: "short", day: "2-digit", month: "short", year: "numeric",
       hour: "2-digit", minute: "2-digit"
@@ -840,6 +843,7 @@
         const label = row.querySelector(".countdown-label");
         const reminder = row.querySelector(".reminder");
         const gateBtn = row.querySelector(".open-gate-btn");
+        const extendBtn = row.querySelector(".extend-btn");
         const start = new Date(row.dataset.bookingStart).getTime();
         const end = new Date(row.dataset.bookingEnd).getTime();
         if (!el || isNaN(end)) return;
@@ -855,11 +859,26 @@
         } else if (ended) {
           if (label) label.textContent = "Time remaining";
           el.textContent = "Reservation time ended";
-          if (reminder) reminder.style.display = "block";
+          if (reminder) reminder.style.display = "none";
         } else {
           if (label) label.textContent = "Time remaining";
           el.textContent = fmtDur(end - now);
           if (reminder) reminder.style.display = end - now <= 600000 ? "block" : "none";
+        }
+
+        // Extend only while the booking is running (start <= now < end).
+        if (extendBtn) {
+          const canExtend = !upcoming && !ended;
+          extendBtn.disabled = !canExtend;
+          if (canExtend) {
+            extendBtn.removeAttribute("aria-disabled");
+            extendBtn.removeAttribute("title");
+          } else {
+            extendBtn.setAttribute("aria-disabled", "true");
+            extendBtn.title = upcoming
+              ? "Available once your booking starts"
+              : "This booking has ended and can no longer be extended";
+          }
         }
 
         // Open gate only while the booking is running (start <= now < end).
@@ -931,6 +950,7 @@
       handG.style.transform = "rotate(" + angle + "deg)";
       for (let i = 0; i < 60; i++) ticks[i].classList.toggle("on", i * 6 <= angle && !ended && angle > 0);
 
+      syncTimerExtendBtn(upcoming, ended);
       dial.classList.toggle("upcoming", upcoming);
       dial.classList.toggle("warn", !upcoming && !ended && rem <= 600000);
       dial.classList.toggle("ended", ended);
@@ -969,6 +989,12 @@
       openExtendModal(row);
     };
 
+    // Hide the popup's Extend button unless the booking is currently running.
+    function syncTimerExtendBtn(upcoming, ended) {
+      const btn = document.querySelector("#timerModal .timer-actions .btn-primary");
+      if (btn) btn.style.display = upcoming || ended ? "none" : "";
+    }
+
     timerModal.addEventListener("mousedown", (e) => { if (e.target === timerModal) closeTimerModal(); });
 
     /* ------------------------- Extend modal ------------------------- */
@@ -981,7 +1007,7 @@
     const warnEl = document.getElementById("extendWarn");
     const helpEl = document.getElementById("extendHelp");
     const submitBtn = document.getElementById("extendSubmit");
-    let currentEnd = null, bookingStart = null, maxEnd = null, picker = null;
+    let currentEnd = null, maxEnd = null, picker = null;
 
     function setWarn(msg) {
       warnEl.textContent = msg || "";
@@ -1007,7 +1033,7 @@
         return;
       }
       if (chosen > maxEnd) {
-        setWarn("Total booking duration cannot exceed " + MAX_HOURS + " hours.");
+        setWarn("You can extend by at most " + MAX_EXT_DAYS + " days from the current end time.");
         submitBtn.disabled = true;
         return;
       }
@@ -1048,10 +1074,19 @@
 
     window.openExtendModal = function (row) {
       if (!row) return;
+      // Extension is only possible while the booking is running.
+      const nowMs = Date.now();
+      const stMs = new Date(row.dataset.bookingStart).getTime();
+      const enMs = new Date(row.dataset.bookingEnd).getTime();
+      if (nowMs < stMs || nowMs >= enMs) {
+        alert(nowMs < stMs
+          ? "This booking has not started yet. You can extend it once it starts."
+          : "This booking has ended and can no longer be extended.");
+        return;
+      }
       ensurePicker();
       currentEnd = new Date(row.dataset.bookingEnd);
-      bookingStart = new Date(row.dataset.bookingStart || row.dataset.bookingEnd);
-      maxEnd = new Date(bookingStart.getTime() + MAX_HOURS * 3600000);
+      maxEnd = new Date(currentEnd.getTime() + MAX_EXT_DAYS * 86400000);
 
       extendForm.action = "/booking/" + row.dataset.bookingId + "/extend";
       document.getElementById("extendSlot").textContent = row.dataset.bookingSlot || "";
@@ -1065,12 +1100,7 @@
       }
       recalc();
 
-      if (currentEnd >= maxEnd) {
-        helpEl.textContent = "This booking has already reached the " + MAX_HOURS + "-hour maximum.";
-        submitBtn.disabled = true;
-      } else {
-        helpEl.textContent = "You can extend until " + fmt(maxEnd) + ".";
-      }
+      helpEl.textContent = "Extension starts from " + fmt(currentEnd) + " and can go up to " + fmt(maxEnd) + ".";
       extendModal.classList.add("show");
       document.body.style.overflow = "hidden";
     };
@@ -1093,7 +1123,7 @@
       }
       if (chosen <= currentEnd || chosen > maxEnd) {
         event.preventDefault();
-        alert("Choose an end time after the current end time and within " + MAX_HOURS + " hours of the booking start.");
+        alert("Choose an end time after the current end time and within " + MAX_EXT_DAYS + " days of it.");
         return;
       }
       const hours = Math.ceil((chosen - currentEnd) / 3600000);
