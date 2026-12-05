@@ -164,13 +164,14 @@
       </div>
 
       <div class="full">
-        <div class="time-label">Time remaining</div>
+        <div class="time-label countdown-label">Starts in</div>
         <div class="countdown countdown-clickable"
              role="button" tabindex="0"
              title="Click to open the timer"
              onclick="openTimerModal(this.closest('.booking-row'))"
              onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTimerModal(this.closest('.booking-row'));}"
-             data-countdown="{{ b.end_at.isoformat() if b.end_at else '' }}">
+             data-countdown-start="{{ b.start_at.isoformat() if b.start_at else '' }}"
+             data-countdown-end="{{ b.end_at.isoformat() if b.end_at else '' }}">
           Calculating…
         </div>
         <div class="timer-hint"><i class="fa-regular fa-hand-pointer"></i> Tap the timer to expand</div>
@@ -186,7 +187,9 @@
       {% if b.status == 'BOOKED' %}
       <form method="post"
             action="{{ url_for('web_entry', booking_id=b._id) }}">
-        <button class="btn btn-primary btn-sm">
+        <button type="submit" class="btn btn-primary btn-sm open-gate-btn"
+                {% if not b.can_open_gate %}disabled aria-disabled="true"
+                title="The gate can only be opened between your start and end time"{% endif %}>
           <i class="fa-solid fa-door-open"></i> Open gate
         </button>
       </form>
@@ -429,6 +432,12 @@
 
 <!-- Dashboard Styles -->
 <style>
+  .open-gate-btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
   /* Fix text overflow in booking-time grid layout */
   .booking-time {
     display: grid;
@@ -687,6 +696,9 @@
   .timer-dial.warn .hand-line { stroke: #f59e0b; }
   .timer-dial.warn .hand-dot { fill: #f59e0b; }
   .timer-dial.warn .tick.on { stroke: rgba(251, 191, 36, .95); }
+  .timer-dial.upcoming .hand-line { stroke: #22c55e; }
+  .timer-dial.upcoming .hand-dot { fill: #22c55e; }
+  .timer-dial.upcoming .tick.on { stroke: rgba(134, 239, 172, .95); }
   .timer-dial.ended .hand-line { stroke: #ef4444; }
   .timer-dial.ended .hand-dot { fill: #ef4444; }
   #timerHand { transform-origin: 150px 150px; }
@@ -812,6 +824,63 @@
       hour: "2-digit", minute: "2-digit"
     });
 
+    /* ------------- Booking row countdowns + gate button ------------- */
+    function fmtDur(diff) {
+      const total = Math.max(0, Math.floor(diff / 1000));
+      const d = Math.floor(total / 86400), h = Math.floor((total % 86400) / 3600),
+            m = Math.floor((total % 3600) / 60), s = total % 60;
+      return (d ? d + "d " : "") + String(h).padStart(2, "0") + ":" +
+             String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    }
+
+    function updateBookingTimers() {
+      const now = Date.now();
+      document.querySelectorAll(".booking-row[data-booking-id]").forEach((row) => {
+        const el = row.querySelector(".countdown");
+        const label = row.querySelector(".countdown-label");
+        const reminder = row.querySelector(".reminder");
+        const gateBtn = row.querySelector(".open-gate-btn");
+        const start = new Date(row.dataset.bookingStart).getTime();
+        const end = new Date(row.dataset.bookingEnd).getTime();
+        if (!el || isNaN(end)) return;
+
+        // ACTIVE sessions have already entered, so they are always in the "running" phase.
+        const upcoming = row.dataset.bookingStatus !== "ACTIVE" && !isNaN(start) && now < start;
+        const ended = now >= end;
+
+        if (upcoming) {
+          if (label) label.textContent = "Starts in";
+          el.textContent = fmtDur(start - now);
+          if (reminder) reminder.style.display = "none";
+        } else if (ended) {
+          if (label) label.textContent = "Time remaining";
+          el.textContent = "Reservation time ended";
+          if (reminder) reminder.style.display = "block";
+        } else {
+          if (label) label.textContent = "Time remaining";
+          el.textContent = fmtDur(end - now);
+          if (reminder) reminder.style.display = end - now <= 600000 ? "block" : "none";
+        }
+
+        // Open gate only while the booking is running (start <= now < end).
+        if (gateBtn) {
+          const allowed = !upcoming && !ended;
+          gateBtn.disabled = !allowed;
+          if (allowed) {
+            gateBtn.removeAttribute("aria-disabled");
+            gateBtn.removeAttribute("title");
+          } else {
+            gateBtn.setAttribute("aria-disabled", "true");
+            gateBtn.title = upcoming
+              ? "Available once your booking starts"
+              : "Your booking time has ended";
+          }
+        }
+      });
+    }
+    updateBookingTimers();
+    setInterval(updateBookingTimers, 1000);
+
     /* ------------------------- Timer popup ------------------------- */
     const timerModal = document.getElementById("timerModal");
     const ticksG = document.getElementById("timerTicks");
@@ -835,14 +904,16 @@
       }
     }
 
-    let timerRow = null, timerEnd = 0, raf = null;
+    let timerRow = null, timerStartMs = 0, timerEnd = 0, raf = null;
 
     function pad(n) { return String(n).padStart(2, "0"); }
 
     function drawTimer() {
       if (!timerRow) return;
-      const rem = timerEnd - Date.now();
-      const ended = rem <= 0;
+      const nowMs = Date.now();
+      const upcoming = nowMs < timerStartMs;
+      const rem = (upcoming ? timerStartMs : timerEnd) - nowMs;
+      const ended = !upcoming && rem <= 0;
       const total = ended ? 0 : Math.floor(rem / 1000);
       const d = Math.floor(total / 86400);
       const h = Math.floor((total % 86400) / 3600);
@@ -851,7 +922,8 @@
 
       document.getElementById("timerTime").textContent = pad(h) + ":" + pad(m) + ":" + pad(s);
       document.getElementById("timerDays").textContent = d ? d + (d === 1 ? " day" : " days") : "";
-      document.getElementById("timerCaption").textContent = ended ? "reservation time ended" : "time remaining";
+      document.getElementById("timerCaption").textContent =
+        ended ? "reservation time ended" : (upcoming ? "until booking starts" : "time remaining");
 
       // Second hand sweeps once per minute, ticks behind it light up.
       const frac = ended ? 0 : 1 - (rem % 60000) / 60000;
@@ -859,9 +931,11 @@
       handG.style.transform = "rotate(" + angle + "deg)";
       for (let i = 0; i < 60; i++) ticks[i].classList.toggle("on", i * 6 <= angle && !ended && angle > 0);
 
-      dial.classList.toggle("warn", !ended && rem <= 600000);
+      dial.classList.toggle("upcoming", upcoming);
+      dial.classList.toggle("warn", !upcoming && !ended && rem <= 600000);
       dial.classList.toggle("ended", ended);
-      document.getElementById("timerWarning").style.display = !ended && rem <= 600000 ? "block" : "none";
+      document.getElementById("timerWarning").style.display =
+        !upcoming && !ended && rem <= 600000 ? "block" : "none";
       raf = requestAnimationFrame(drawTimer);
     }
 
@@ -870,6 +944,7 @@
       timerRow = row;
       timerEnd = new Date(row.dataset.bookingEnd).getTime();
       const st = row.dataset.bookingStart ? new Date(row.dataset.bookingStart) : null;
+      timerStartMs = st && !isNaN(st) ? st.getTime() : 0;
       document.getElementById("timerSlot").textContent = row.dataset.bookingSlot || "—";
       document.getElementById("timerStatus").textContent =
         row.dataset.bookingStatus === "ACTIVE" ? "Active parking" : "Reserved parking";
