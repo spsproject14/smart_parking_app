@@ -1,10 +1,20 @@
 {% extends 'base.html' %} {% block page_content %}
+<style>
+  .status-expired {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+  .history-facts.history-facts-wide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+</style>
 <div class="welcome">
   <div>
     <div class="eyebrow">Parking history</div>
-    <h1 class="page-title">Past bookings</h1>
+    <h1 class="page-title">Booking history</h1>
     <p class="subtitle">
-      Completed, cancelled, and missed reservations in card format.
+      All your reservations (booked, active, completed, cancelled and expired),
+      latest first.
     </p>
   </div>
   <a class="btn btn-outline" href="{{url_for('dashboard')}}"
@@ -20,8 +30,8 @@
         <div>
           <strong>Parking {{b.status|title|replace('_',' ')}}</strong
           ><small
-            >{{b.created_at.strftime('%d %b %Y') if b.created_at else 'Booking
-            history'}}</small
+            >Booked on {{ b.created_at|ist('%d %b %Y, %I:%M %p') if b.created_at
+            else '—' }}</small
           >
         </div>
       </div>
@@ -31,18 +41,20 @@
     </div>
     <div class="history-facts">
       <div class="history-fact">
+        <small>Booking start</small
+        ><strong>{{ b.start_at|ist }}</strong>
+      </div>
+      <div class="history-fact">
+        <small>Booking end</small
+        ><strong>{{ b.end_at|ist }}</strong>
+      </div>
+      <div class="history-fact">
         <small>Entry time</small
-        ><strong
-          >{{b.actual_entry_at.strftime('%d %b %Y, %I:%M %p') if
-          b.actual_entry_at else '—'}}</strong
-        >
+        ><strong>{{ b.actual_entry_at|ist if b.actual_entry_at else '—' }}</strong>
       </div>
       <div class="history-fact">
         <small>Exit time</small
-        ><strong
-          >{{b.actual_exit_at.strftime('%d %b %Y, %I:%M %p') if b.actual_exit_at
-          else '—'}}</strong
-        >
+        ><strong>{{ b.actual_exit_at|ist if b.actual_exit_at else '—' }}</strong>
       </div>
       <div class="history-fact">
         <small>Booking amount</small
@@ -60,8 +72,8 @@
   {% else %}
   <div class="card empty" style="grid-column: 1/-1">
     <i class="fa-solid fa-clock-rotate-left"></i
-    ><strong>No past bookings yet</strong>
-    <p>Your completed or cancelled bookings will appear here.</p>
+    ><strong>No bookings yet</strong>
+    <p>Your bookings will appear here.</p>
     <a class="btn btn-primary" href="{{url_for('book')}}">Book a slot</a>
   </div>
   {% endfor %}
