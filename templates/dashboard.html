@@ -117,6 +117,9 @@
     <h3>Current bookings</h3>
     <p>Manage upcoming and active parking sessions (latest first).</p>
   </div>
+  <a class="btn btn-primary btn-sm" href="{{ url_for('book') }}">
+    <i class="fa-solid fa-plus"></i> Book a slot
+  </a>
 </div>
 
 {% if current_bookings %}
