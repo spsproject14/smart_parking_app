@@ -54,6 +54,8 @@ LOCAL_TZ = timezone(timedelta(hours=5, minutes=30))
 SLOT_IDS = ["P1", "P2", "P3", "P4", "P5"]
 MAX_BOOKING_ADVANCE_DAYS = 30
 MAX_BOOKING_DURATION_HOURS = 48
+# An extension may add at most this many days beyond the current end time.
+MAX_EXTENSION_DAYS = 3
 
 client = (
     MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000, tz_aware=True)
@@ -803,10 +805,10 @@ def dashboard():
     # The entry gate may only be opened between start time and end time.
     _gate_now = now_utc()
     for _b in current:
-        _b["can_open_gate"] = (
-            _b.get("status") == "BOOKED"
-            and booking_gate_window_state(_b, _gate_now) == "live"
-        )
+        _is_live = booking_gate_window_state(_b, _gate_now) == "live"
+        _b["can_open_gate"] = _b.get("status") == "BOOKED" and _is_live
+        # Extension is only allowed while the booking is running.
+        _b["can_extend"] = _is_live
 
     # Live parking slots
     slot_docs = list(slots.find())
@@ -875,6 +877,7 @@ def dashboard():
         wallet_balance=money(user.get("wallet_balance", 0)),
         parking_rate=float(PARKING_RATE),
         max_booking_hours=MAX_BOOKING_DURATION_HOURS,
+        max_extension_days=MAX_EXTENSION_DAYS,
     )
 
 @app.route("/waitlist/<waitlist_id>/cancel", methods=["POST"])
@@ -1183,6 +1186,19 @@ def extend_booking(booking_id):
         flash("Booking not found.", "error")
         return redirect(url_for("dashboard"))
 
+    # 1b. Extension is only allowed while the booking is running (start <= now < end)
+    _window = booking_gate_window_state(b)
+    if _window == "upcoming":
+        flash(
+            "This booking has not started yet. It can only be extended between "
+            "its start time and end time.",
+            "error",
+        )
+        return redirect(url_for("dashboard"))
+    if _window == "ended":
+        flash("This booking has already ended and can no longer be extended.", "error")
+        return redirect(url_for("dashboard"))
+
     # 2. Parse the requested extension end time
     try:
         new_end = datetime.fromisoformat(
@@ -1205,13 +1221,13 @@ def extend_booking(booking_id):
         flash("New end time must be later than current end time.", "error")
         return redirect(url_for("dashboard"))
 
-    # 4. Enforce maximum total booking duration of 48 hours
-    maximum_end = b["start_at"] + timedelta(hours=MAX_BOOKING_DURATION_HOURS)
+    # 4. Extension starts at the current end time and can add at most 3 days
+    maximum_end = _as_utc(b["end_at"]) + timedelta(days=MAX_EXTENSION_DAYS)
 
     if new_end > maximum_end:
         flash(
-            f"Maximum total booking duration is "
-            f"{MAX_BOOKING_DURATION_HOURS} hours.",
+            f"A booking can be extended by at most "
+            f"{MAX_EXTENSION_DAYS} days from its current end time.",
             "error",
         )
         return redirect(url_for("dashboard"))
