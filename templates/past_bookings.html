@@ -49,14 +49,6 @@
         ><strong>{{ b.end_at|ist }}</strong>
       </div>
       <div class="history-fact">
-        <small>Entry time</small
-        ><strong>{{ b.actual_entry_at|ist if b.actual_entry_at else '—' }}</strong>
-      </div>
-      <div class="history-fact">
-        <small>Exit time</small
-        ><strong>{{ b.actual_exit_at|ist if b.actual_exit_at else '—' }}</strong>
-      </div>
-      <div class="history-fact">
         <small>Booking amount</small
         ><strong>₹{{'%.2f'|format(b.booking_amount or 0)}}</strong>
       </div>
