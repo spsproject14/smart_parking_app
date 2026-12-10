@@ -839,6 +839,32 @@
   .dark .flatpickr-day.nextMonthDay { color: #64748b !important; }
   .dark .flatpickr-months .flatpickr-prev-month,
   .dark .flatpickr-months .flatpickr-next-month { color: #cbd5e1 !important; fill: #cbd5e1 !important; }
+
+  /* ---- Time fields (hour / minute / AM-PM): always readable while typing, hover or focus ---- */
+  body:not(.dark) .flatpickr-calendar .flatpickr-time input,
+  body:not(.dark) .flatpickr-calendar .flatpickr-time .flatpickr-am-pm {
+    background: transparent !important; color: #17233c !important;
+    -webkit-text-fill-color: #17233c !important; caret-color: #2563eb; opacity: 1 !important;
+  }
+  body:not(.dark) .flatpickr-calendar .flatpickr-time input:hover,
+  body:not(.dark) .flatpickr-calendar .flatpickr-time input:focus,
+  body:not(.dark) .flatpickr-calendar .flatpickr-time .flatpickr-am-pm:hover,
+  body:not(.dark) .flatpickr-calendar .flatpickr-time .flatpickr-am-pm:focus {
+    background: #e2e8f0 !important; color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important; outline: none;
+  }
+  body.dark .flatpickr-calendar .flatpickr-time input,
+  body.dark .flatpickr-calendar .flatpickr-time .flatpickr-am-pm {
+    background: transparent !important; color: #f1f5f9 !important;
+    -webkit-text-fill-color: #f1f5f9 !important; caret-color: #93c5fd; opacity: 1 !important;
+  }
+  body.dark .flatpickr-calendar .flatpickr-time input:hover,
+  body.dark .flatpickr-calendar .flatpickr-time input:focus,
+  body.dark .flatpickr-calendar .flatpickr-time .flatpickr-am-pm:hover,
+  body.dark .flatpickr-calendar .flatpickr-time .flatpickr-am-pm:focus {
+    background: #263b5d !important; color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important; outline: none;
+  }
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
