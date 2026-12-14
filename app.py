@@ -2036,16 +2036,29 @@ def device_rfid_scan():
         )
     if user.get("blacklisted"):
         return jsonify(authorized=False, message="User is blacklisted"), 200
-    b = bookings.find_one(
-        {"user_id": str(user["_id"]), "status": "BOOKED"}, sort=[("start_at", 1)]
+    booked = list(
+        bookings.find(
+            {"user_id": str(user["_id"]), "status": "BOOKED"}, sort=[("start_at", 1)]
+        )
     )
-    if not b:
+    if not booked:
         return (
             jsonify(
                 authorized=False, message="Authorized RFID but no eligible booking"
             ),
             200,
         )
+    # Gate may only open while a booking is running (start <= now < end),
+    # matching the rule enforced by the web entry route.
+    b = next((x for x in booked if booking_gate_window_state(x) == "live"), None)
+    if not b:
+        state = booking_gate_window_state(booked[0])
+        msg = (
+            "Your booking has not started yet"
+            if state == "upcoming"
+            else "Your booking time has ended"
+        )
+        return jsonify(authorized=False, message=msg), 200
     slot = slots.find_one({"_id": b["slot_id"]})
     # Prefer fresh hardware sensor readings included with scan.
     incoming = data.get("slots", {})
