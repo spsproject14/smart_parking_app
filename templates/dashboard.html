@@ -179,6 +179,15 @@
         </div>
         <div class="timer-hint"><i class="fa-regular fa-hand-pointer"></i> Tap the timer to expand</div>
 
+        {% if b.status == 'ACTIVE' %}
+        <div class="timer-note overstay-note"
+             style="display: {{ 'block' if b.is_overstay else 'none' }}; color: #dc2626; font-weight: 700;">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          You are overstaying. ₹{{ '%.0f'|format(overstay_rate) }} is charged per hour
+          until you exit. Tap <strong>Exit parking</strong> to leave.
+        </div>
+        {% endif %}
+
         <div class="timer-note reminder" style="display: none">
           <i class="fa-regular fa-bell"></i>
           Your booking ends in 10 minutes or less.
@@ -198,11 +207,12 @@
       </form>
       {% endif %}
 
+      {# Exit is ALWAYS available for an ACTIVE session, including overstay #}
       {% if b.status == 'ACTIVE' %}
       <form method="post"
             action="{{ url_for('web_exit', booking_id=b._id) }}"
-            onsubmit="return confirm('Request the exit gate to open? The session closes after the sensor confirms vacancy.');">
-        <button class="btn btn-danger btn-sm">
+            onsubmit="return confirm('{% if b.is_overstay %}You are overstaying; overstay charges continue until your vehicle leaves. {% endif %}Request the exit gate to open? The session closes after the sensor confirms vacancy.');">
+        <button type="submit" class="btn btn-danger btn-sm exit-parking-btn">
           <i class="fa-solid fa-right-from-bracket"></i> Exit parking
         </button>
       </form>
@@ -895,6 +905,7 @@
         const reminder = row.querySelector(".reminder");
         const gateBtn = row.querySelector(".open-gate-btn");
         const extendBtn = row.querySelector(".extend-btn");
+        const overstayNote = row.querySelector(".overstay-note");
         const start = new Date(row.dataset.bookingStart).getTime();
         const end = new Date(row.dataset.bookingEnd).getTime();
         if (!el || isNaN(end)) return;
@@ -915,6 +926,12 @@
           if (label) label.textContent = "Time remaining";
           el.textContent = fmtDur(end - now);
           if (reminder) reminder.style.display = end - now <= 600000 ? "block" : "none";
+        }
+
+        // Overstay warning for ACTIVE sessions; the Exit button stays visible.
+        if (overstayNote) {
+          overstayNote.style.display =
+            row.dataset.bookingStatus === "ACTIVE" && ended ? "block" : "none";
         }
 
         // Extend only while the booking is running (start <= now < end).
