@@ -57,7 +57,7 @@
     </div>
     <div class="activity-meta">
       <i class="fa-regular fa-clock"></i>
-      {% if t.created_at %}{{ t.created_at.strftime('%d %b %Y, %I:%M %p') }}{% else %}Date unavailable{% endif %}
+      {% if t.created_at %}{{ t.created_at|ist('%d %b %Y, %I:%M %p') }} IST{% else %}Date unavailable{% endif %}
     </div>
   </div>
   {% else %}
