@@ -846,6 +846,13 @@ def dashboard():
             and booking_gate_window_state(_b, _gate_now) != "ended"
         )
         _b["cancel_refund_amount"] = booking_cancel_refund(_b, _gate_now)
+        # ACTIVE session past its end time = overstaying. The user must always
+        # be able to exit, so the template shows the Exit button regardless.
+        _end = _as_utc(_b.get("end_at"))
+        _b["is_overstay"] = bool(
+            _b.get("status") == "ACTIVE" and _end is not None and _gate_now > _end
+        )
+        _b["overstay_charges_count"] = int(_b.get("overstay_charges_count", 0))
 
     # Live parking slots
     slot_docs = list(slots.find())
@@ -913,6 +920,7 @@ def dashboard():
         my_waitlist=my_waitlist,
         wallet_balance=money(user.get("wallet_balance", 0)),
         parking_rate=float(PARKING_RATE),
+        overstay_rate=float(OVERSTAY_RATE),
         max_booking_hours=MAX_BOOKING_DURATION_HOURS,
         max_extension_days=MAX_EXTENSION_DAYS,
     )
