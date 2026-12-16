@@ -207,6 +207,13 @@
       </form>
       {% endif %}
 
+      <button type="button" class="btn btn-outline btn-sm extend-btn"
+              {% if not b.can_extend %}disabled aria-disabled="true"
+              title="A booking can only be extended between its start and end time"{% endif %}
+              onclick="openExtendModal(this.closest('.booking-row'))">
+        <i class="fa-regular fa-clock"></i> Extend
+      </button>
+
       {# Exit parking replaces Cancel once the booking timer is running; always available for ACTIVE (incl. overstay) #}
       {% if b.status == 'ACTIVE' or b.status == 'BOOKED' %}
       <form method="post" class="exit-form"
@@ -218,13 +225,6 @@
         </button>
       </form>
       {% endif %}
-
-      <button type="button" class="btn btn-outline btn-sm extend-btn"
-              {% if not b.can_extend %}disabled aria-disabled="true"
-              title="A booking can only be extended between its start and end time"{% endif %}
-              onclick="openExtendModal(this.closest('.booking-row'))">
-        <i class="fa-regular fa-clock"></i> Extend
-      </button>
 
       {% if b.can_cancel %}
       <form method="post" class="cancel-form"
