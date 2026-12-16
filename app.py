@@ -129,7 +129,11 @@ def expire_stale_bookings():
     sessions are never touched here because the car is still inside the lot.
     """
     bookings.update_many(
-        {"status": "BOOKED", "end_at": {"$lt": now_utc()}},
+        {
+            "status": "BOOKED",
+            "end_at": {"$lt": now_utc()},
+            "entry_requested_at": {"$exists": False},
+        },
         {"$set": {"status": "EXPIRED", "expired_at": now_utc()}},
     )
 
@@ -829,6 +833,9 @@ def dashboard():
             "$or": [
                 {"status": "ACTIVE"},
                 {"status": "BOOKED", "end_at": {"$gt": now_utc()}},
+                # Gate-open was requested: vehicle may be inside, so the booking
+                # stays visible (with Exit parking) even after the time ended.
+                {"status": "BOOKED", "entry_requested_at": {"$exists": True}},
             ],
         }).sort("created_at", -1)
     )
@@ -849,7 +856,8 @@ def dashboard():
         # Exit parking: any ACTIVE session (even when overstaying) or a BOOKED
         # booking whose timer is running.
         _b["can_exit"] = _b.get("status") == "ACTIVE" or (
-            _b.get("status") == "BOOKED" and _is_live
+            _b.get("status") == "BOOKED"
+            and (_is_live or bool(_b.get("entry_requested_at")))
         )
         _b["cancel_refund_amount"] = booking_cancel_refund(_b, _gate_now)
         # ACTIVE session past its end time = overstaying. The user must always
@@ -2359,7 +2367,11 @@ def web_exit(booking_id):
         )
         return redirect(url_for("dashboard"))
     # A BOOKED booking can use Exit parking only while its timer is running.
-    if b.get("status") == "BOOKED" and booking_gate_window_state(b) != "live":
+    if (
+        b.get("status") == "BOOKED"
+        and booking_gate_window_state(b) != "live"
+        and not b.get("entry_requested_at")
+    ):
         flash("Exit parking is available once your booking has started.", "error")
         return redirect(url_for("dashboard"))
 
