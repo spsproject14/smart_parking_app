@@ -840,10 +840,16 @@ def dashboard():
         _b["can_open_gate"] = _b.get("status") == "BOOKED" and _is_live
         # Extension is only allowed while the booking is running.
         _b["can_extend"] = _is_live
-        # Cancel is possible only for BOOKED (car not inside yet) and not expired.
+        # Cancel is possible only for BOOKED bookings that have not started yet.
+        # Once the booking timer is running, Cancel is replaced by Exit parking.
         _b["can_cancel"] = (
             _b.get("status") == "BOOKED"
-            and booking_gate_window_state(_b, _gate_now) != "ended"
+            and booking_gate_window_state(_b, _gate_now) == "upcoming"
+        )
+        # Exit parking: any ACTIVE session (even when overstaying) or a BOOKED
+        # booking whose timer is running.
+        _b["can_exit"] = _b.get("status") == "ACTIVE" or (
+            _b.get("status") == "BOOKED" and _is_live
         )
         _b["cancel_refund_amount"] = booking_cancel_refund(_b, _gate_now)
         # ACTIVE session past its end time = overstaying. The user must always
@@ -1235,6 +1241,14 @@ def cancel_booking(booking_id):
 
     if booking_gate_window_state(b) == "ended":
         flash("This booking has already expired and cannot be cancelled.", "error")
+        return redirect(url_for("dashboard"))
+
+    if booking_gate_window_state(b) == "live":
+        flash(
+            "Your booking has already started and can no longer be cancelled. "
+            "Use Exit parking to end your session.",
+            "error",
+        )
         return redirect(url_for("dashboard"))
 
     refund_amount = booking_cancel_refund(b)
@@ -2316,7 +2330,7 @@ def web_exit(booking_id):
             {
                 "_id": ObjectId(booking_id),
                 "user_id": str(user["_id"]),
-                "status": "ACTIVE",
+                "status": {"$in": ["ACTIVE", "BOOKED"]},
             }
         )
     except Exception:
@@ -2326,6 +2340,31 @@ def web_exit(booking_id):
             "No active parking session found. Entry must be confirmed first.", "error"
         )
         return redirect(url_for("dashboard"))
+    # A BOOKED booking can use Exit parking only while its timer is running.
+    if b.get("status") == "BOOKED" and booking_gate_window_state(b) != "live":
+        flash("Exit parking is available once your booking has started.", "error")
+        return redirect(url_for("dashboard"))
+
+    # End the session immediately and atomically so that the timer stops and
+    # overstay penalties are never charged again (a double click can never
+    # complete the same session twice).
+    now = now_utc()
+    result = bookings.update_one(
+        {"_id": b["_id"], "status": b["status"]},
+        {
+            "$set": {
+                "status": "COMPLETED",
+                "actual_exit_at": now,
+                "completed_at": now,
+                "exit_requested_at": now,
+            }
+        },
+    )
+    if result.modified_count == 0:
+        flash("This session has already ended.", "error")
+        return redirect(url_for("dashboard"))
+
+    # Open the exit gate.
     cmd = {
         "device_id": DEVICE_ID,
         "command_id": secrets.token_urlsafe(18),
@@ -2335,21 +2374,15 @@ def web_exit(booking_id):
         "user_id": str(user["_id"]),
         "booking_id": str(b["_id"]),
         "status": "PENDING",
-        "created_at": now_utc(),
-        "expires_at": int((now_utc() + timedelta(seconds=30)).timestamp()),
+        "created_at": now,
+        "expires_at": int((now + timedelta(seconds=30)).timestamp()),
     }
     commands.insert_one(cmd)
     bookings.update_one(
-        {"_id": b["_id"]},
-        {
-            "$set": {
-                "exit_requested_at": now_utc(),
-                "exit_command_id": cmd["command_id"],
-            }
-        },
+        {"_id": b["_id"]}, {"$set": {"exit_command_id": cmd["command_id"]}}
     )
     flash(
-        "Exit command queued. The session will close after the sensor confirms vacancy.",
+        "Exit gate is opening. Your parking session has ended.",
         "success",
     )
     return redirect(url_for("dashboard"))
