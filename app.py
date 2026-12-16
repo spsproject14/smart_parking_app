@@ -837,7 +837,7 @@ def dashboard():
     _gate_now = now_utc()
     for _b in current:
         _is_live = booking_gate_window_state(_b, _gate_now) == "live"
-        _b["can_open_gate"] = _b.get("status") == "BOOKED" and _is_live
+        _b["can_open_gate"] = _b.get("status") in ("BOOKED", "ACTIVE") and _is_live
         # Extension is only allowed while the booking is running.
         _b["can_extend"] = _is_live
         # Cancel is possible only for BOOKED bookings that have not started yet.
@@ -1124,7 +1124,7 @@ def web_entry(booking_id):
             {
                 "_id": ObjectId(booking_id),
                 "user_id": str(user["_id"]),
-                "status": "BOOKED",
+                "status": {"$in": ["BOOKED", "ACTIVE"]},
             }
         )
     except Exception:
@@ -1146,6 +1146,24 @@ def web_entry(booking_id):
         flash("Your booking time has ended. The gate can no longer be opened.", "error")
         return redirect(url_for("dashboard"))
     slot = slots.find_one({"_id": b["slot_id"]})
+    # Session already ACTIVE (vehicle entered earlier): the gate can be opened
+    # again until the booking timer ends. No occupancy check is needed.
+    if b.get("status") == "ACTIVE":
+        cmd = {
+            "device_id": DEVICE_ID,
+            "command_id": secrets.token_urlsafe(18),
+            "slot_id": b["slot_id"],
+            "action": "OPEN_GATE",
+            "operation": "ENTRY",
+            "user_id": str(user["_id"]),
+            "booking_id": str(b["_id"]),
+            "status": "PENDING",
+            "created_at": now_utc(),
+            "expires_at": int((now_utc() + timedelta(seconds=30)).timestamp()),
+        }
+        commands.insert_one(cmd)
+        flash("Gate open request sent to the parking controller.", "success")
+        return redirect(url_for("dashboard"))
     if not slot_sensor_is_fresh(slot):
         flash(
             "The slot sensor is offline or its data is stale. Your booking is unchanged; please retry shortly.",
