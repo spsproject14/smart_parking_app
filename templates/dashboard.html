@@ -196,7 +196,7 @@
     </div>
 
     <div class="booking-actions">
-      {% if b.status == 'BOOKED' %}
+      {% if b.status == 'BOOKED' or b.status == 'ACTIVE' %}
       <form method="post"
             action="{{ url_for('web_entry', booking_id=b._id) }}">
         <button type="submit" class="btn btn-primary btn-sm open-gate-btn"
