@@ -184,7 +184,7 @@
              style="display: {{ 'block' if b.is_overstay else 'none' }}; color: #dc2626; font-weight: 700;">
           <i class="fa-solid fa-triangle-exclamation"></i>
           You are overstaying. ₹{{ '%.0f'|format(overstay_rate) }} is charged per hour
-          until you exit. Tap <strong>Exit parking</strong> to leave.
+          until you tap <strong>Exit parking</strong>.
         </div>
         {% endif %}
 
@@ -207,11 +207,12 @@
       </form>
       {% endif %}
 
-      {# Exit is ALWAYS available for an ACTIVE session, including overstay #}
-      {% if b.status == 'ACTIVE' %}
-      <form method="post"
+      {# Exit parking replaces Cancel once the booking timer is running; always available for ACTIVE (incl. overstay) #}
+      {% if b.status == 'ACTIVE' or b.status == 'BOOKED' %}
+      <form method="post" class="exit-form"
+            style="display: {{ 'inline-block' if b.can_exit else 'none' }};"
             action="{{ url_for('web_exit', booking_id=b._id) }}"
-            onsubmit="return confirm('{% if b.is_overstay %}You are overstaying; overstay charges continue until your vehicle leaves. {% endif %}Request the exit gate to open? The session closes after the sensor confirms vacancy.');">
+            onsubmit="return confirm('{% if b.is_overstay %}You are overstaying; overstay charges continue until you exit. {% endif %}Open the exit gate and end your parking session now?');">
         <button type="submit" class="btn btn-danger btn-sm exit-parking-btn">
           <i class="fa-solid fa-right-from-bracket"></i> Exit parking
         </button>
@@ -226,7 +227,7 @@
       </button>
 
       {% if b.can_cancel %}
-      <form method="post"
+      <form method="post" class="cancel-form"
             action="{{ url_for('cancel_booking', booking_id=b._id) }}"
             onsubmit="return confirm('Cancel this booking for slot {{ b.slot_id }}?{% if b.cancel_refund_amount > 0 %} ₹{{ '%.2f'|format(b.cancel_refund_amount) }} will be refunded to your wallet.{% else %} No refund applies because the booking time has already started.{% endif %}');">
         <button type="submit" class="btn btn-danger btn-sm">
@@ -947,6 +948,16 @@
               ? "Available once your booking starts"
               : "This booking has ended and can no longer be extended";
           }
+        }
+
+        // Cancel only before the booking starts; once the timer runs it is
+        // replaced by Exit parking (always available for an ACTIVE session).
+        const cancelForm = row.querySelector(".cancel-form");
+        const exitForm = row.querySelector(".exit-form");
+        if (cancelForm) cancelForm.style.display = upcoming ? "" : "none";
+        if (exitForm) {
+          const showExit = row.dataset.bookingStatus === "ACTIVE" || (!upcoming && !ended);
+          exitForm.style.display = showExit ? "inline-block" : "none";
         }
 
         // Open gate only while the booking is running (start <= now < end).
