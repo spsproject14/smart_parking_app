@@ -130,6 +130,7 @@
        data-booking-id="{{ b._id }}"
        data-booking-slot="{{ b.slot_id }}"
        data-booking-status="{{ b.status }}"
+       data-entered="{{ '1' if b.entry_requested_at else '' }}"
        data-booking-start="{{ b.start_at.isoformat() if b.start_at else '' }}">
 
     <div class="booking-slot">
@@ -956,7 +957,8 @@
         const exitForm = row.querySelector(".exit-form");
         if (cancelForm) cancelForm.style.display = upcoming ? "" : "none";
         if (exitForm) {
-          const showExit = row.dataset.bookingStatus === "ACTIVE" || (!upcoming && !ended);
+          const showExit = row.dataset.bookingStatus === "ACTIVE" ||
+            (!upcoming && (!ended || row.dataset.entered === "1"));
           exitForm.style.display = showExit ? "inline-block" : "none";
         }
 
