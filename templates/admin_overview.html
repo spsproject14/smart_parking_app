@@ -19,35 +19,39 @@
     >
   </div>
 </div>
+<style>
+  a.stat-link { text-decoration: none; color: inherit; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+  a.stat-link:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12); }
+</style>
 <div class="grid stats">
-  <div class="stat">
+  <a class="stat stat-link" href="{{url_for('admin_users_page')}}">
     <div class="stat-icon"><i class="fa-solid fa-users"></i></div>
     <div>
       <div class="stat-label">Registered users</div>
       <div class="stat-value">{{stats.users}}</div>
     </div>
-  </div>
-  <div class="stat">
+  </a>
+  <a class="stat stat-link" href="{{url_for('admin_bookings_page')}}">
     <div class="stat-icon"><i class="fa-solid fa-calendar-check"></i></div>
     <div>
       <div class="stat-label">Current bookings</div>
       <div class="stat-value">{{stats.active_bookings}}</div>
     </div>
-  </div>
-  <div class="stat">
+  </a>
+  <a class="stat stat-link" href="{{url_for('admin_reports_page')}}">
     <div class="stat-icon"><i class="fa-solid fa-flag"></i></div>
     <div>
       <div class="stat-label">Open reports</div>
       <div class="stat-value">{{stats.open_reports}}</div>
     </div>
-  </div>
-  <div class="stat">
+  </a>
+  <a class="stat stat-link" href="{{url_for('admin_transactions_page')}}">
     <div class="stat-icon"><i class="fa-solid fa-indian-rupee-sign"></i></div>
     <div>
       <div class="stat-label">Debits recorded</div>
       <div class="stat-value">₹{{'%.2f'|format(stats.revenue)}}</div>
     </div>
-  </div>
+  </a>
 </div>
 <div class="grid module-grid">
   <a class="card" href="{{url_for('admin_slots_page')}}"
