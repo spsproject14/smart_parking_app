@@ -131,6 +131,7 @@
        data-booking-slot="{{ b.slot_id }}"
        data-booking-status="{{ b.status }}"
        data-entered="{{ '1' if b.entry_requested_at else '' }}"
+       data-inside="{{ '1' if b.vehicle_inside else '' }}"
        data-booking-start="{{ b.start_at.isoformat() if b.start_at else '' }}">
 
     <div class="booking-slot">
@@ -933,7 +934,7 @@
         // Overstay warning for ACTIVE sessions; the Exit button stays visible.
         if (overstayNote) {
           overstayNote.style.display =
-            row.dataset.bookingStatus === "ACTIVE" && ended ? "block" : "none";
+            (row.dataset.bookingStatus === "ACTIVE" || row.dataset.inside === "1") && ended ? "block" : "none";
         }
 
         // Extend only while the booking is running (start <= now < end).
