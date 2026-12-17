@@ -554,7 +554,23 @@ def reconcile_overstay_charges():
     if db is None:
         return
     now = now_utc()
-    for b in bookings.find({"status": "ACTIVE", "actual_entry_at": {"$exists": True}}):
+    _overstay_candidates = list(
+        bookings.find({"status": "ACTIVE", "actual_entry_at": {"$exists": True}})
+    )
+    # A BOOKED booking whose gate-open was requested but whose device ack has not
+    # flipped it to ACTIVE: if the slot sensor shows the vehicle is still there
+    # after the booking ended, it is overstaying too.
+    for _b2 in bookings.find(
+        {
+            "status": "BOOKED",
+            "entry_requested_at": {"$exists": True},
+            "end_at": {"$lt": now},
+        }
+    ):
+        _slot2 = slots.find_one({"_id": _b2.get("slot_id")})
+        if _slot2 and _slot2.get("occupied"):
+            _overstay_candidates.append(_b2)
+    for b in _overstay_candidates:
         end = b.get("end_at")
         if not end or now <= end:
             continue
@@ -866,6 +882,18 @@ def dashboard():
         _b["is_overstay"] = bool(
             _b.get("status") == "ACTIVE" and _end is not None and _gate_now > _end
         )
+        # BOOKED (gate-open requested, ack pending) but vehicle still in the slot.
+        _b["vehicle_inside"] = _b.get("status") == "ACTIVE"
+        if (
+            _b.get("status") == "BOOKED"
+            and _b.get("entry_requested_at")
+            and _end is not None
+            and _gate_now > _end
+        ):
+            _sl = slots.find_one({"_id": _b.get("slot_id")})
+            if _sl and _sl.get("occupied"):
+                _b["is_overstay"] = True
+                _b["vehicle_inside"] = True
         _b["overstay_charges_count"] = int(_b.get("overstay_charges_count", 0))
 
     # Live parking slots
